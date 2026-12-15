@@ -3,12 +3,16 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { RouteNode, StationView, TrackPosition } from '@/api/types'
 import { AmapLoadError, amapJsApiKey, loadAmap } from '@/lib/amap-loader'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   nodes: RouteNode[]
   position?: TrackPosition | null
   fromStation?: StationView | null
   toStation?: StationView | null
-}>()
+  /** 为 false 时只画站点与当前位置，不把各点连成折线。 */
+  connectRoute?: boolean
+}>(), {
+  connectRoute: true
+})
 
 const container = ref<HTMLDivElement | null>(null)
 const mapError = ref('')
@@ -90,60 +94,64 @@ function render()
     boundPoints.push(lngLat)
   }
 
-  // 已固化的相邻途经站连成折线；未来路段用虚线，已走过的路段用品牌色实线。
-  if (routePoints.length >= 2)
+  // 网点总览只标点，不把全部枢纽连成一条假路线。
+  if (props.connectRoute)
   {
-    addOverlay(new AMap.Polyline({
-      path: routePoints,
-      strokeColor: '#9aa0a6',
-      strokeWeight: 3,
-      strokeOpacity: 0.75,
-      strokeStyle: 'dashed',
-      strokeDasharray: [6, 8],
-      lineJoin: 'round',
-      lineCap: 'round',
-      zIndex: 10
-    }))
-  }
-
-  // 在途时把“已发运但未到站”的那一段单独标成橙色虚线，配合中点标记表达这一段正在运输。
-  if (props.position?.mode === 'IN_TRANSIT')
-  {
-    const from = routeNodes.find(({ node }) => node.stationId === props.position?.fromStationId)
-    const to = routeNodes.find(({ node }) => node.stationId === props.position?.toStationId)
-    if (from && to)
+    // 已固化的相邻途经站连成折线；未来路段用虚线，已走过的路段用品牌色实线。
+    if (routePoints.length >= 2)
     {
       addOverlay(new AMap.Polyline({
-        path: [from.lngLat, to.lngLat],
-        strokeColor: '#d97706',
-        strokeWeight: 4,
-        strokeOpacity: 0.9,
+        path: routePoints,
+        strokeColor: '#9aa0a6',
+        strokeWeight: 3,
+        strokeOpacity: 0.75,
         strokeStyle: 'dashed',
-        strokeDasharray: [4, 8],
+        strokeDasharray: [6, 8],
         lineJoin: 'round',
         lineCap: 'round',
-        zIndex: 20
+        zIndex: 10
       }))
     }
-  }
 
-  const positionSeq = props.position?.seq ?? 0
-  if (positionSeq > 0 && props.position?.mode !== 'NOT_SHIPPED')
-  {
-    const passed = routeNodes
-      .filter(({ node }) => node.seq <= positionSeq)
-      .map(({ lngLat }) => lngLat)
-    if (passed.length >= 2)
+    // 在途时把“已发运但未到站”的那一段单独标成橙色虚线，配合中点标记表达这一段正在运输。
+    if (props.position?.mode === 'IN_TRANSIT')
     {
-      addOverlay(new AMap.Polyline({
-        path: passed,
-        strokeColor: '#dc1e32',
-        strokeWeight: 4,
-        strokeOpacity: 0.9,
-        lineJoin: 'round',
-        lineCap: 'round',
-        zIndex: 30
-      }))
+      const from = routeNodes.find(({ node }) => node.stationId === props.position?.fromStationId)
+      const to = routeNodes.find(({ node }) => node.stationId === props.position?.toStationId)
+      if (from && to)
+      {
+        addOverlay(new AMap.Polyline({
+          path: [from.lngLat, to.lngLat],
+          strokeColor: '#d97706',
+          strokeWeight: 4,
+          strokeOpacity: 0.9,
+          strokeStyle: 'dashed',
+          strokeDasharray: [4, 8],
+          lineJoin: 'round',
+          lineCap: 'round',
+          zIndex: 20
+        }))
+      }
+    }
+
+    const positionSeq = props.position?.seq ?? 0
+    if (positionSeq > 0 && props.position?.mode !== 'NOT_SHIPPED')
+    {
+      const passed = routeNodes
+        .filter(({ node }) => node.seq <= positionSeq)
+        .map(({ lngLat }) => lngLat)
+      if (passed.length >= 2)
+      {
+        addOverlay(new AMap.Polyline({
+          path: passed,
+          strokeColor: '#dc1e32',
+          strokeWeight: 4,
+          strokeOpacity: 0.9,
+          lineJoin: 'round',
+          lineCap: 'round',
+          zIndex: 30
+        }))
+      }
     }
   }
 
@@ -211,6 +219,23 @@ function onResize()
   resizable?.resize?.()
 }
 
+/**
+ * 默认矢量底图会请求 get_tile，当前 Key 没有安全密钥时该接口返回
+ * “param version not valid”，画布只剩底色。改用高德栅格路网，坐标系仍是 GCJ-02。
+ */
+function roadLayer(AMapNS: typeof AMap): AMap.TileLayer
+{
+  return new AMapNS.TileLayer({
+    zIndex: 1,
+    zooms: [3, 18],
+    getTileUrl: (x: number, y: number, z: number) =>
+    {
+      const host = ((x + y) % 4) + 1
+      return `https://wprd0${host}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&style=7&x=${x}&y=${y}&z=${z}`
+    }
+  })
+}
+
 function describeMapError(error: unknown): string
 {
   if (error instanceof AmapLoadError)
@@ -244,7 +269,8 @@ onMounted(async () =>
       viewMode: '2D',
       zoom: 4,
       center: [110, 35],
-      scrollWheel: false
+      scrollWheel: false,
+      layers: [roadLayer(AMapNS)]
     })
     // 底图、logo 与版权信息由高德 JS API 默认控件提供，不要隐藏或移除。
     render()
@@ -257,7 +283,7 @@ onMounted(async () =>
 })
 
 watch(
-  () => [props.nodes, props.position, props.fromStation, props.toStation],
+  () => [props.nodes, props.position, props.fromStation, props.toStation, props.connectRoute],
   () => render(),
   { deep: true }
 )
@@ -288,7 +314,8 @@ onUnmounted(() =>
     </div>
     <p v-else class="track-map__hint">暂无可用坐标，无法在地图上标出位置。</p>
     <p class="track-map__hint">
-      站点间折线为路线示意，不是车辆实时定位。底图与坐标系由高德地图提供（GCJ-02），
+      <template v-if="connectRoute">站点间折线为路线示意，不是车辆实时定位。</template>
+      底图与坐标系由高德地图提供（GCJ-02），
       地图 logo 与版权信息由高德 JS API 默认控件保留。
     </p>
   </div>

@@ -330,6 +330,35 @@ class DeliveryFlowTest
         assertEquals(0, new BigDecimal("23").compareTo(world.orderService.detail(orderNo).price()));
     }
 
+    @Test
+    void customPlanDistanceGrowsOnDetourAndRejectsBrokenPath()
+    {
+        FlowWorld world = FlowWorld.seed();
+        String orderNo = world.orderService.create(form("13700000001", "13700000002", "教材")).orderNo();
+        var shortest = world.adminOrders.plan(orderNo, null);
+        var detour = world.adminOrders.plan(orderNo, List.of(1L, 2L, 3L, 4L, 7L, 5L, 6L));
+        assertTrue(detour.totalKm().compareTo(shortest.totalKm()) > 0);
+        assertEquals(7, detour.stations().size());
+
+        ApiException broken = assertThrows(ApiException.class,
+                () -> world.adminOrders.plan(orderNo, List.of(1L, 6L)));
+        assertEquals(400, broken.getCode());
+    }
+
+    @Test
+    void adminSearchFindsOrdersByPhoneAndState()
+    {
+        FlowWorld world = FlowWorld.seed();
+        String waitingNo = world.orderService.create(form("13700000001", "13700000002", "教材")).orderNo();
+        String approvedNo = world.orderService.create(form("13700000011", "13700000012", "零件")).orderNo();
+        world.adminOrders.approve(approvedNo, 1L, null);
+
+        assertEquals(1, world.adminOrders.search(OrderState.WAITING, null).size());
+        assertEquals(waitingNo, world.adminOrders.search(null, "13700000001").get(0).orderNo());
+        assertEquals(approvedNo, world.adminOrders.search(OrderState.AWAITING_RECEIPT, "13700000011").get(0).orderNo());
+        assertEquals(2, world.adminOrders.search(null, null).size());
+    }
+
     private record Delivering(FlowWorld world, List<String> orderNos)
     {
     }

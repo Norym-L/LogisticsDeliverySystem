@@ -140,6 +140,7 @@ function countdown(): string {
 
 async function sign() {
   if (busy.value || !detail.value) return
+  if (!window.confirm('确认签收此订单？')) return
   busy.value = true
   error.value = ''
   try {
@@ -155,6 +156,7 @@ async function sign() {
 
 async function refuse() {
   if (busy.value || !detail.value) return
+  if (!window.confirm('确认拒收并生成退回单？')) return
   busy.value = true
   error.value = ''
   try {
@@ -199,6 +201,7 @@ async function resubmit() {
 
 async function cancelOrder() {
   if (busy.value || !detail.value) return
+  if (!window.confirm('确认取消此订单？')) return
   busy.value = true
   error.value = ''
   message.value = ''
@@ -218,7 +221,7 @@ async function cancelOrder() {
 </script>
 
 <template>
-  <section>
+  <section class="sf-page">
     <header class="page-head">
       <div>
         <h1>订单 {{ orderNo }}</h1>
@@ -234,9 +237,9 @@ async function cancelOrder() {
       </div>
     </header>
 
-    <p v-if="error" class="error" role="alert">{{ error }}</p>
-    <p v-if="message" class="hint">{{ message }}</p>
-    <p v-if="!detail && !error" class="hint">正在读取订单…</p>
+    <p v-if="error" class="sf-alert" role="alert">{{ error }}</p>
+    <p v-if="message" class="sf-note">{{ message }}</p>
+    <p v-if="!detail && !error" class="sf-note">正在读取订单…</p>
 
     <div v-if="detail" class="workspace" :class="{ 'is-compose': detail.state === 'REJECTED' }">
       <div class="pane-list">
@@ -275,15 +278,15 @@ async function cancelOrder() {
           </div>
         </div>
 
-        <p v-if="detail.rejectReason" class="hint">拒绝原因：{{ detail.rejectReason }}</p>
-        <p v-if="detail.state === 'CANCELLED'" class="hint">
+        <p v-if="detail.rejectReason" class="sf-note">拒绝原因：{{ detail.rejectReason }}</p>
+        <p v-if="detail.state === 'CANCELLED'" class="sf-note">
           订单已取消<template v-if="detail.events.cancelledAt">（{{ formatTime(detail.events.cancelledAt) }}）</template>。
         </p>
-        <p v-if="detail.state === 'AWAITING_RECEIPT'" class="hint">
+        <p v-if="detail.state === 'AWAITING_RECEIPT'" class="sf-note">
           路线已批准，等待始发站确认收件并核价。
         </p>
 
-        <div class="detail-block">
+        <div class="sf-card detail-block">
           <h2>轨迹地图</h2>
           <TrackMap
             :nodes="detail.trajectory"
@@ -291,25 +294,25 @@ async function cancelOrder() {
             :from-station="detail.fromStation"
             :to-station="detail.toStation"
           />
-          <p v-if="detail.trajectory.length === 0" class="hint">审批通过后才会生成途经站，当前仅显示起止站。</p>
+          <p v-if="detail.trajectory.length === 0" class="sf-note">审批通过后才会生成途经站，当前仅显示起止站。</p>
           <Trajectory v-else :nodes="detail.trajectory" />
         </div>
 
-        <form v-if="detail.state === 'REJECTED'" class="login-form detail-block" @submit.prevent="resubmit">
+        <form v-if="detail.state === 'REJECTED'" class="sf-card login-form detail-block" @submit.prevent="resubmit">
           <h2>修改后重新提交</h2>
-          <p class="hint">寄件人手机号必须与当前订单一致。退回单不能改收发件人和起止站。</p>
+          <p class="sf-note">寄件人手机号必须与当前订单一致。退回单不能改收发件人和起止站。</p>
           <div class="form-split">
             <fieldset>
               <legend>寄件人</legend>
-              <div class="field">
+              <div class="sf-field">
                 <label for="resubmit-sender-name">姓名</label>
                 <input id="resubmit-sender-name" v-model="senderName" :disabled="isReturn" required maxlength="32" />
               </div>
-              <div class="field">
+              <div class="sf-field">
                 <label for="resubmit-sender-phone">手机号</label>
                 <input id="resubmit-sender-phone" v-model="senderPhone" :disabled="isReturn" required maxlength="11" />
               </div>
-              <div class="field">
+              <div class="sf-field">
                 <label>始发站</label>
                 <select v-model="fromStationId" :disabled="isReturn">
                   <option v-for="station in stations" :key="station.id" :value="station.id">{{ station.name }}</option>
@@ -318,15 +321,15 @@ async function cancelOrder() {
             </fieldset>
             <fieldset>
               <legend>收件人</legend>
-              <div class="field">
+              <div class="sf-field">
                 <label for="resubmit-receiver-name">姓名</label>
                 <input id="resubmit-receiver-name" v-model="receiverName" :disabled="isReturn" required maxlength="32" />
               </div>
-              <div class="field">
+              <div class="sf-field">
                 <label for="resubmit-receiver-phone">手机号</label>
                 <input id="resubmit-receiver-phone" v-model="receiverPhoneEdit" :disabled="isReturn" required maxlength="11" />
               </div>
-              <div class="field">
+              <div class="sf-field">
                 <label>目的站</label>
                 <select v-model="toStationId" :disabled="isReturn">
                   <option v-for="station in stations" :key="station.id" :value="station.id">{{ station.name }}</option>
@@ -334,28 +337,28 @@ async function cancelOrder() {
               </div>
             </fieldset>
           </div>
-          <div class="form-goods">
-            <div class="field">
+          <div class="sf-goods">
+            <div class="sf-field">
               <label>货物描述</label>
               <input v-model="goodsDesc" maxlength="255" />
             </div>
-            <div class="field">
+            <div class="sf-field">
               <label>质量（kg）</label>
               <input v-model="weight" type="number" min="0" step="0.01" />
             </div>
-            <div class="field">
+            <div class="sf-field">
               <label>体积（立方厘米）</label>
               <input v-model="volumeCm3" type="number" min="0" step="1" />
             </div>
           </div>
-          <div class="compose-actions">
+          <div class="sf-bar">
             <button type="submit" :disabled="busy">重新提交</button>
           </div>
         </form>
       </div>
 
       <aside class="pane-detail">
-        <div class="fare-panel">
+        <div class="sf-card fare-panel">
           <h2>运费</h2>
           <div class="fare-rows">
             <div>
@@ -391,35 +394,35 @@ async function cancelOrder() {
               </div>
             </div>
           </template>
-          <p v-else-if="detail.state === 'REJECTED' && quoteError" class="error" role="alert">{{ quoteError }}</p>
-          <p class="fare-note">最终运费在始发站确认收件并核价后锁定，目的站不再改价。</p>
+          <p v-else-if="detail.state === 'REJECTED' && quoteError" class="sf-alert" role="alert">{{ quoteError }}</p>
+          <p class="sf-note fare-note">最终运费在始发站确认收件并核价后锁定，目的站不再改价。</p>
         </div>
 
         <OrderQrCode v-if="qrContent" :content="qrContent" :label="`订单 ${detail.orderNo} 二维码`" />
 
-        <form v-if="canCancel" class="login-form detail-block" @submit.prevent="cancelOrder">
+        <form v-if="canCancel" class="sf-card login-form detail-block" @submit.prevent="cancelOrder">
           <h2>取消订单</h2>
-          <p class="hint">订单首次发运前可取消；已发运、派送中、已签收或已拒收的订单不能取消。</p>
-          <div class="field">
+          <p class="sf-note">订单首次发运前可取消；已发运、派送中、已签收或已拒收的订单不能取消。</p>
+          <div class="sf-field">
             <label for="cancel-phone">寄件人手机号</label>
             <input id="cancel-phone" v-model="cancelPhone" required maxlength="11" placeholder="用于确认寄件人身份" />
           </div>
-          <div class="compose-actions">
+          <div class="sf-bar">
             <button class="ghost small" type="submit" :disabled="busy">取消订单</button>
           </div>
         </form>
 
-        <form v-if="detail.state === 'DELIVERING'" class="login-form detail-block" @submit.prevent="sign">
+        <form v-if="detail.state === 'DELIVERING'" class="sf-card login-form detail-block" @submit.prevent="sign">
           <h2>签收或拒收</h2>
-          <div class="field">
+          <div class="sf-field">
             <label for="sign-phone">收件人手机号</label>
             <input id="sign-phone" v-model="receiverPhone" required maxlength="11" />
           </div>
-          <div class="field">
+          <div class="sf-field">
             <label for="refuse-reason">拒收原因（拒收时填写）</label>
             <input id="refuse-reason" v-model="refuseReason" maxlength="255" />
           </div>
-          <div class="compose-actions">
+          <div class="sf-bar">
             <button type="submit" :disabled="busy">签收</button>
             <button class="ghost" type="button" :disabled="busy" @click="refuse">拒收并生成退回单</button>
           </div>

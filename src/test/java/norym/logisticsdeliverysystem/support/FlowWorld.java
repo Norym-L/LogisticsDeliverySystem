@@ -356,6 +356,29 @@ public final class FlowWorld
         }
 
         @Override
+        public List<DeliveryOrder> searchForAdmin(OrderState state, String q)
+        {
+            String needle = q == null ? "" : q.trim();
+            return orders.stream()
+                    .filter(order -> state == null || order.getState() == state)
+                    .filter(order -> needle.isEmpty()
+                            || contains(order.getOrderNo(), needle)
+                            || contains(order.getSenderPhone(), needle)
+                            || contains(order.getReceiverPhone(), needle)
+                            || contains(order.getSenderName(), needle)
+                            || contains(order.getReceiverName(), needle))
+                    .sorted(Comparator.comparing(DeliveryOrder::getCreateTime,
+                            Comparator.nullsLast(Comparator.reverseOrder())))
+                    .limit(200)
+                    .toList();
+        }
+
+        private boolean contains(String value, String needle)
+        {
+            return value != null && value.contains(needle);
+        }
+
+        @Override
         public List<norym.logisticsdeliverysystem.dto.StationInboxItem> findPendingDepart(Long stationId)
         {
             throw new UnsupportedOperationException();

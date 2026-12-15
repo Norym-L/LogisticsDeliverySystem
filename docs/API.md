@@ -472,9 +472,11 @@ PUT /api/user/orders/{orderNo}
 | 接口 | 路径管理员 | 节点管理员 | 说明 |
 |---|---|---|---|
 | `GET /api/admin/orders/pending` | ✔ | ✘ | 待审批列表 |
+| `GET /api/admin/orders?state=&q=` | ✔ | ✘ | 查单列表（状态/关键字可选，最多 200 条） |
 | `GET /api/admin/orders/inbox` | ✘ | ✔ 本站 | 本站待办（收件/发运/到货/派单） |
 | `GET /api/admin/orders/{no}` | ✔ | ✔ | 订单详情 |
-| `GET /api/admin/orders/{no}/plan` | ✔ | ✘ | 推荐路线 |
+| `GET /api/admin/orders/{no}/plan` | ✔ | ✘ | 推荐最短路线 |
+| `POST /api/admin/orders/{no}/plan` | ✔ | ✘ | 按指定途经站试算里程（不写库） |
 | `POST /api/admin/orders/{no}/approve` | ✔ | ✘ | 批准 |
 | `POST /api/admin/orders/{no}/reject` | ✔ | ✘ | 拒绝 |
 | `POST /api/admin/orders/{no}/receive` | ✘ | ✔ 始发站 | 确认收件并核价 |
@@ -495,11 +497,22 @@ GET /api/admin/orders/pending
 
 响应同 5.3 的结构（`state` 均为 `WAITING`）。
 
-### 6.3 推荐路线
+### 6.3 查单列表
 
 ```
-GET /api/admin/orders/{orderNo}/plan
+GET /api/admin/orders?state=SENDING&q=13700000001
 ```
+
+仅路径管理员。`state`、`q` 均可省略。`q` 同时匹配运单号、寄收件人姓名和手机号。响应结构同 5.3，最多 200 条，按创建时间倒序。
+
+### 6.4 推荐路线 / 途经站试算
+
+```
+GET  /api/admin/orders/{orderNo}/plan
+POST /api/admin/orders/{orderNo}/plan
+```
+
+GET 用 Dijkstra 求最短路径。POST 请求体同批准接口的 `stationIds`，按指定途经站校验连通性并返回里程，不写库；相邻站无线路时返回 400。
 
 ```json
 { "stations": [ { "id": 1, "code": "ST001", "name": "北京转运中心", "address": "...",
@@ -507,9 +520,7 @@ GET /api/admin/orders/{orderNo}/plan
   "totalKm": 1377.0 }
 ```
 
-用 Dijkstra 在驿站无向图上求最短路径。
-
-### 6.4 批准
+### 6.5 批准
 
 ```
 POST /api/admin/orders/{orderNo}/approve
@@ -523,7 +534,7 @@ POST /api/admin/orders/{orderNo}/approve
 
 批准后固定 `order_route`（每个驿站一行，`seq` 从 1 开始），订单置为 **`AWAITING_RECEIPT`**。此时始发站那一行仍是 `PENDING`，不能登记车次或发运，必须先由始发站确认收件。
 
-### 6.5 始发站确认收件并核价
+### 6.6 始发站确认收件并核价
 
 ```
 POST /api/admin/orders/{orderNo}/receive      // 节点管理员
@@ -543,14 +554,14 @@ POST /api/postman/orders/{orderNo}/receive    // 本站快递员，见 7.5
 
 同一事务内写入：`receipt_confirmed_at`、实测体积/质量、最终运费、`price_confirmed_at`、核价人；订单转 `APPROVED`；始发站路段置为 `ARRIVED`。重复确认返回 409。响应为运费结果（同 2.7，带 `orderNo`、`priceConfirmed=true`、`priceConfirmedAt`、`estimatedDays`）。
 
-### 6.6 拒绝
+### 6.7 拒绝
 
 ```
 POST /api/admin/orders/{orderNo}/reject
 { "reason": "货物信息不完整" }
 ```
 
-### 6.7 登记车次（中转段）
+### 6.8 登记车次（中转段）
 
 ```
 POST /api/admin/orders/{orderNo}/trip
@@ -559,7 +570,7 @@ POST /api/admin/orders/{orderNo}/trip
 
 为**下一段**登记承运车次。中转运输由车次承运，不涉及快递员。只有始发站确认收件后（`APPROVED` / `SENDING`）才能登记。
 
-### 6.8 发运 / 到货
+### 6.9 发运 / 到货
 
 ```
 POST /api/admin/orders/{orderNo}/depart   // 出发站：确认由该车次带走
@@ -574,7 +585,7 @@ POST /api/admin/orders/{orderNo}/arrive   // 到达站：确认到货
 
 到货后订单**仍是 `SENDING`**，要等快递员取件才转 `DELIVERING`。
 
-### 6.9 本站待办
+### 6.10 本站待办
 
 ```
 GET /api/admin/orders/inbox
@@ -589,7 +600,7 @@ GET /api/admin/orders/inbox
 
 条目带 `weight`、`volumeCm3`、`priceConfirmed`、`remark`（如「派送失败：联系不上」），供页面直接展示。
 
-### 6.10 最后一公里派单
+### 6.11 最后一公里派单
 
 ```
 POST /api/admin/orders/{orderNo}/courier
@@ -604,7 +615,7 @@ POST /api/admin/orders/{orderNo}/courier
 
 派送失败后订单回到目的站待派，`postman_id` 与取件时间被清空；站点可以重新派给同一人或其他人。
 
-### 6.11 快递员列表
+### 6.12 快递员列表
 
 ```
 GET /api/admin/postmen?stationId=1
@@ -618,7 +629,7 @@ GET /api/admin/postmen?stationId=1
    "activeTasks": 1, "doneTasks": 0 }]
 ```
 
-### 6.12 快递员手里的单
+### 6.13 快递员手里的单
 
 ```
 GET /api/admin/postmen/{postmanId}/tasks?type=pending

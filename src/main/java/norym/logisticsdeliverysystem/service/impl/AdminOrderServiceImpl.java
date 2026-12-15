@@ -51,28 +51,40 @@ public class AdminOrderServiceImpl implements AdminOrderService
     @Override
     public List<OrderBriefView> pending()
     {
-        Map<Long, Station> stations = loadStations();
-        List<OrderBriefView> result = new ArrayList<>();
-        for (DeliveryOrder order : orderMapper.findByState(OrderState.WAITING))
+        return toBriefs(orderMapper.findByState(OrderState.WAITING));
+    }
+
+    @Override
+    public List<OrderBriefView> search(OrderState state, String query)
+    {
+        String q = query == null ? null : query.trim();
+        if (q != null && q.isEmpty())
         {
-            result.add(new OrderBriefView(order.getOrderNo(),
-                    order.getState().name(),
-                    stationName(stations, order.getFromStationId()),
-                    stationName(stations, order.getToStationId()),
-                    order.getCreateTime(),
-                    order.getApproveDeadline(),
-                    order.getQuotedPrice(),
-                    order.getPrice(),
-                    order.isPriceConfirmed()));
+            q = null;
         }
-        return result;
+        return toBriefs(orderMapper.searchForAdmin(state, q));
     }
 
     @Override
     public RoutePlanView plan(String orderNo)
     {
+        return plan(orderNo, null);
+    }
+
+    @Override
+    public RoutePlanView plan(String orderNo, List<Long> stationIds)
+    {
         DeliveryOrder order = requireOrder(orderNo);
-        return routePlanner.describe(routePlanner.shortestPath(order.getFromStationId(), order.getToStationId()));
+        List<Long> path = stationIds;
+        if (path == null || path.isEmpty())
+        {
+            path = routePlanner.shortestPath(order.getFromStationId(), order.getToStationId());
+        }
+        else
+        {
+            routePlanner.validatePath(path, order.getFromStationId(), order.getToStationId());
+        }
+        return routePlanner.describe(path);
     }
 
     @Override
@@ -351,6 +363,25 @@ public class AdminOrderServiceImpl implements AdminOrderService
             throw new ApiException(404, "订单不存在：" + orderNo);
         }
         return order;
+    }
+
+    private List<OrderBriefView> toBriefs(List<DeliveryOrder> orders)
+    {
+        Map<Long, Station> stations = loadStations();
+        List<OrderBriefView> result = new ArrayList<>();
+        for (DeliveryOrder order : orders)
+        {
+            result.add(new OrderBriefView(order.getOrderNo(),
+                    order.getState() == null ? null : order.getState().name(),
+                    stationName(stations, order.getFromStationId()),
+                    stationName(stations, order.getToStationId()),
+                    order.getCreateTime(),
+                    order.getApproveDeadline(),
+                    order.getQuotedPrice(),
+                    order.getPrice(),
+                    order.isPriceConfirmed()));
+        }
+        return result;
     }
 
     private Map<Long, Station> loadStations()

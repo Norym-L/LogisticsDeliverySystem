@@ -1,8 +1,12 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref, watch } from 'vue'
-import { http } from '@/api/client'
-import { formatTime, formatYuan, stateLabel, type PostmanTask } from '@/api/types'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { ApiError, http } from '@/api/client'
+import { formatTime, formatYuan, stateLabel, type PostmanTask, type PriceQuote } from '@/api/types'
 import EmptyState from '@/components/EmptyState.vue'
+
+interface QrDetector {
+  detect(bitmap: ImageBitmap): Promise<Array<{ rawValue?: string }>>
+}
 
 const tab = ref<'pending' | 'completed'>('pending')
 const tasks = ref<PostmanTask[]>([])
@@ -13,8 +17,29 @@ const busyNo = ref('')
 const error = ref('')
 const message = ref('')
 const locateNo = ref('')
+const scanInput = ref<HTMLInputElement | null>(null)
+
+const preview = ref<PriceQuote | null>(null)
+const previewError = ref('')
+const previewLoading = ref(false)
+const lockedQuote = ref<PriceQuote | null>(null)
+const fareUnconfirmed = ref(false)
+const fareError = ref('')
 
 const measures = reactive<Record<string, { volume: number | ''; weight: number | '' }>>({})
+
+let quoteTimer: number | undefined
+let quoteSeq = 0
+let fareSeq = 0
+
+const activeFare = computed(() => (isReceipt(selected.value) ? preview.value : lockedQuote.value))
+
+function qrDetector(): (new (options?: { formats?: string[] }) => QrDetector) | null {
+  const host = window as unknown as {
+    BarcodeDetector?: new (options?: { formats?: string[] }) => QrDetector
+  }
+  return typeof host.BarcodeDetector === 'function' ? host.BarcodeDetector : null
+}
 
 function isReceipt(task: PostmanTask | null): boolean {
   return task?.taskType === 'RECEIVE'
@@ -82,6 +107,113 @@ async function locate() {
   }
 }
 
+function openScan() {
+  if (!qrDetector()) {
+    error.value = '当前浏览器不支持相机扫码，请手动输入单号'
+    return
+  }
+  scanInput.value?.click()
+}
+
+async function onScanFile(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  const Detector = qrDetector()
+  if (!Detector) {
+    error.value = '当前浏览器不支持相机扫码，请手动输入单号'
+    return
+  }
+  error.value = ''
+  message.value = ''
+  try {
+    const bitmap = await createImageBitmap(file)
+    try {
+      const codes = await new Detector({ formats: ['qr_code'] }).detect(bitmap)
+      const raw = codes[0]?.rawValue?.trim() ?? ''
+      if (!raw) {
+        error.value = '未识别到二维码，请手动输入单号'
+        return
+      }
+      locateNo.value = raw
+      await locate()
+    } finally {
+      bitmap.close()
+    }
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : '扫码失败'
+  }
+}
+
+function clearPreviewTimer() {
+  if (quoteTimer !== undefined) {
+    window.clearTimeout(quoteTimer)
+    quoteTimer = undefined
+  }
+}
+
+function schedulePreview() {
+  clearPreviewTimer()
+  const task = selected.value
+  if (!task || !isReceipt(task)) return
+  const measure = measureOf(task)
+  const volume = Number(measure.volume)
+  const weight = Number(measure.weight)
+  const orderNo = task.orderNo
+  if (!(volume > 0) || !(weight > 0)) {
+    quoteSeq += 1
+    preview.value = null
+    previewError.value = ''
+    previewLoading.value = false
+    return
+  }
+  const seq = ++quoteSeq
+  previewLoading.value = true
+  quoteTimer = window.setTimeout(() => {
+    void requestPreview(orderNo, weight, volume, seq)
+  }, 250)
+}
+
+async function requestPreview(orderNo: string, weight: number, volume: number, seq: number) {
+  try {
+    const result = await http.post<PriceQuote>('/pricing/quote', {
+      orderNo,
+      weightKg: weight,
+      volumeCm3: volume
+    })
+    if (seq !== quoteSeq || selected.value?.orderNo !== orderNo || !isReceipt(selected.value)) return
+    preview.value = result
+    previewError.value = ''
+  } catch (e) {
+    if (seq !== quoteSeq || selected.value?.orderNo !== orderNo) return
+    preview.value = null
+    previewError.value = e instanceof Error ? e.message : '试算失败'
+  } finally {
+    if (seq === quoteSeq) previewLoading.value = false
+  }
+}
+
+async function fetchLockedFare(task: PostmanTask) {
+  const seq = ++fareSeq
+  const orderNo = task.orderNo
+  fareError.value = ''
+  fareUnconfirmed.value = false
+  try {
+    const result = await http.post<PriceQuote>(`/postman/orders/${encodeURIComponent(orderNo)}/price`)
+    if (seq !== fareSeq || selected.value?.orderNo !== orderNo) return
+    lockedQuote.value = result
+  } catch (e) {
+    if (seq !== fareSeq || selected.value?.orderNo !== orderNo) return
+    lockedQuote.value = null
+    if (e instanceof ApiError && e.status === 409) {
+      fareUnconfirmed.value = true
+    } else {
+      fareError.value = e instanceof Error ? e.message : '读取运费失败'
+    }
+  }
+}
+
 async function receiveAtOrigin(task: PostmanTask) {
   if (busyNo.value) return
   const measure = measureOf(task)
@@ -91,16 +223,21 @@ async function receiveAtOrigin(task: PostmanTask) {
     error.value = '请先录入体积和质量'
     return
   }
+  if (!window.confirm('确认收件并锁定运费？')) return
   busyNo.value = task.orderNo
   error.value = ''
   message.value = ''
   try {
-    await http.post(`/postman/orders/${task.orderNo}/receive`, {
+    const quote = await http.post<PriceQuote>(`/postman/orders/${task.orderNo}/receive`, {
       volumeCm3: volume,
       weightKg: weight
     })
     message.value = `${task.orderNo} 已确认收件并完成核价`
     await load()
+    if (selected.value?.orderNo === task.orderNo) {
+      if (isReceipt(selected.value)) preview.value = quote
+      else lockedQuote.value = quote
+    }
   } catch (e) {
     error.value = e instanceof Error ? e.message : '确认收件失败'
   } finally {
@@ -130,6 +267,12 @@ async function pickup(task: PostmanTask) {
 
 async function deliver(task: PostmanTask, outcome: 'DELIVERED' | 'FAILED', method?: 'SELF' | 'PHONE', reason?: 'UNREACHABLE' | 'WRONG_ADDRESS') {
   if (busyNo.value) return
+  const prompt = outcome === 'FAILED'
+    ? '确认派送失败？'
+    : method === 'PHONE'
+      ? '确认电话确认？'
+      : '确认本人签收？'
+  if (!window.confirm(prompt)) return
   busyNo.value = task.orderNo
   error.value = ''
   message.value = ''
@@ -146,11 +289,55 @@ async function deliver(task: PostmanTask, outcome: 'DELIVERED' | 'FAILED', metho
   }
 }
 
+watch(
+  () => {
+    const task = selected.value
+    if (!task) return ''
+    return `${task.orderNo}|${task.taskType ?? ''}|${task.lastMile}|${task.priceConfirmed ?? ''}`
+  },
+  () => {
+    clearPreviewTimer()
+    quoteSeq += 1
+    fareSeq += 1
+    preview.value = null
+    previewError.value = ''
+    previewLoading.value = false
+    lockedQuote.value = null
+    fareUnconfirmed.value = false
+    fareError.value = ''
+    const task = selected.value
+    if (!task) return
+    if (isReceipt(task)) {
+      schedulePreview()
+      return
+    }
+    if (task.lastMile && task.priceConfirmed) {
+      void fetchLockedFare(task)
+    } else if (task.lastMile) {
+      fareUnconfirmed.value = true
+    }
+  }
+)
+
+watch(
+  () => {
+    const task = selected.value
+    if (!task || task.taskType !== 'RECEIVE') return ''
+    const measure = measures[task.orderNo]
+    return measure ? `${task.orderNo}|${measure.volume}|${measure.weight}` : task.orderNo
+  },
+  () => {
+    if (selected.value && isReceipt(selected.value)) schedulePreview()
+  }
+)
+
 watch(tab, () => {
   selectedNo.value = ''
   load()
 })
+
 onMounted(load)
+onBeforeUnmount(clearPreviewTimer)
 </script>
 
 <template>
@@ -175,7 +362,18 @@ onMounted(load)
         <form class="filters" @submit.prevent="locate">
           <label class="hint" for="locate-no">扫码/单号</label>
           <input id="locate-no" v-model="locateNo" placeholder="输入运单号定位任务" maxlength="32" />
-          <button class="small" type="submit" :disabled="busyNo !== ''">定位</button>
+          <span>
+            <button class="small" type="submit" :disabled="busyNo !== ''">定位</button>
+            <button class="ghost small" type="button" :disabled="busyNo !== ''" @click="openScan">扫码/相册</button>
+            <input
+              ref="scanInput"
+              type="file"
+              accept="image/*"
+              capture="environment"
+              hidden
+              @change="onScanFile"
+            />
+          </span>
         </form>
 
         <div class="tabs" role="tablist">
@@ -291,6 +489,32 @@ onMounted(load)
                 required
               />
             </div>
+            <div class="fare-panel">
+              <h2>试算运费</h2>
+              <template v-if="activeFare">
+                <div class="fare-total">
+                  <span>运费</span>
+                  <b>{{ formatYuan(activeFare.freight) }}</b>
+                </div>
+                <div class="fare-rows">
+                  <div>
+                    <span>计费重量</span>
+                    <b>{{ activeFare.chargeableWeightKg }} kg</b>
+                  </div>
+                  <div>
+                    <span>里程</span>
+                    <b>{{ activeFare.distanceKm }} km</b>
+                  </div>
+                  <div v-if="activeFare.estimatedDays != null">
+                    <span>预计时效</span>
+                    <b>{{ activeFare.estimatedDays }} 天</b>
+                  </div>
+                </div>
+              </template>
+              <p v-else class="fare-note">录入体积和质量后显示试算运费。</p>
+              <p v-if="previewLoading" class="hint">正在试算…</p>
+              <p v-if="previewError" class="error" role="alert">{{ previewError }}</p>
+            </div>
             <div class="compose-actions">
               <button class="small" type="submit" :disabled="busyNo !== ''">
                 {{ busyNo === selected.orderNo ? '提交中…' : '确认收件并核价' }}
@@ -298,40 +522,68 @@ onMounted(load)
             </div>
           </form>
 
-          <div v-else-if="tab === 'pending' && selected.orderState === 'SENDING'" class="detail-block">
-            <h2>取件</h2>
-            <p class="hint">运费已在始发站确认，取件后进入派送中。</p>
-            <div class="compose-actions">
-              <button class="small" type="button" :disabled="busyNo !== '' || !selected.priceConfirmed" @click="pickup(selected)">
-                取件开始派送
-              </button>
+          <template v-else>
+            <div v-if="selected.lastMile" class="fare-panel detail-block">
+              <h2>最终运费</h2>
+              <template v-if="activeFare">
+                <div class="fare-total">
+                  <span>运费</span>
+                  <b>{{ formatYuan(activeFare.freight) }}</b>
+                </div>
+                <div class="fare-rows">
+                  <div>
+                    <span>计费重量</span>
+                    <b>{{ activeFare.chargeableWeightKg }} kg</b>
+                  </div>
+                  <div>
+                    <span>里程</span>
+                    <b>{{ activeFare.distanceKm }} km</b>
+                  </div>
+                  <div v-if="activeFare.estimatedDays != null">
+                    <span>预计时效</span>
+                    <b>{{ activeFare.estimatedDays }} 天</b>
+                  </div>
+                </div>
+              </template>
+              <p v-else-if="fareUnconfirmed" class="hint">运费尚未确认</p>
+              <p v-if="fareError" class="error" role="alert">{{ fareError }}</p>
             </div>
-            <p v-if="!selected.priceConfirmed" class="hint">运费尚未确认，不能取件。</p>
-          </div>
 
-          <div v-else-if="tab === 'pending' && selected.orderState === 'DELIVERING'" class="detail-block">
-            <h2>妥投 / 派送失败</h2>
-            <p class="hint">妥投与收件人自助签收二选一，谁先完成谁生效；派送失败会回到目的站待再派。</p>
-            <div class="compose-actions">
-              <button class="small" type="button" :disabled="busyNo !== ''" @click="deliver(selected, 'DELIVERED', 'SELF')">
-                本人签收
-              </button>
-              <button class="small" type="button" :disabled="busyNo !== ''" @click="deliver(selected, 'DELIVERED', 'PHONE')">
-                电话确认妥投
-              </button>
+            <div v-if="tab === 'pending' && selected.orderState === 'SENDING'" class="detail-block">
+              <h2>取件</h2>
+              <p class="hint">运费已在始发站确认，取件后进入派送中。</p>
+              <div class="compose-actions">
+                <button class="small" type="button" :disabled="busyNo !== '' || !selected.priceConfirmed" @click="pickup(selected)">
+                  取件开始派送
+                </button>
+              </div>
+              <p v-if="!selected.priceConfirmed" class="hint">运费尚未确认，不能取件。</p>
             </div>
-            <div class="compose-actions" style="margin-top: 10px">
-              <button class="ghost small" type="button" :disabled="busyNo !== ''" @click="deliver(selected, 'FAILED', undefined, 'UNREACHABLE')">
-                联系不上，退回站点
-              </button>
-              <button class="ghost small" type="button" :disabled="busyNo !== ''" @click="deliver(selected, 'FAILED', undefined, 'WRONG_ADDRESS')">
-                地址有误，退回站点
-              </button>
-            </div>
-          </div>
 
-          <p v-else-if="selected.orderState === 'RECEIVED'" class="hint detail-block">已签收。</p>
-          <p v-else-if="selected.orderState === 'REFUSED'" class="hint detail-block">已拒收，退回单已生成。</p>
+            <div v-else-if="tab === 'pending' && selected.orderState === 'DELIVERING'" class="detail-block">
+              <h2>妥投 / 派送失败</h2>
+              <p class="hint">妥投与收件人自助签收二选一，谁先完成谁生效；派送失败会回到目的站待再派。</p>
+              <div class="compose-actions">
+                <button class="small" type="button" :disabled="busyNo !== ''" @click="deliver(selected, 'DELIVERED', 'SELF')">
+                  本人签收
+                </button>
+                <button class="small" type="button" :disabled="busyNo !== ''" @click="deliver(selected, 'DELIVERED', 'PHONE')">
+                  电话确认妥投
+                </button>
+              </div>
+              <div class="compose-actions" style="margin-top: 10px">
+                <button class="ghost small" type="button" :disabled="busyNo !== ''" @click="deliver(selected, 'FAILED', undefined, 'UNREACHABLE')">
+                  联系不上，退回站点
+                </button>
+                <button class="ghost small" type="button" :disabled="busyNo !== ''" @click="deliver(selected, 'FAILED', undefined, 'WRONG_ADDRESS')">
+                  地址有误，退回站点
+                </button>
+              </div>
+            </div>
+
+            <p v-else-if="selected.orderState === 'RECEIVED'" class="hint detail-block">已签收。</p>
+            <p v-else-if="selected.orderState === 'REFUSED'" class="hint detail-block">已拒收，退回单已生成。</p>
+          </template>
         </template>
       </aside>
     </div>

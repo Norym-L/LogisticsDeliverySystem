@@ -1,17 +1,30 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { http } from '@/api/client'
-import { formatTime, remainingLabel, type OrderBrief, type RoutePlan, type StationView } from '@/api/types'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import { ApiError, http } from '@/api/client'
+import {
+  formatTime,
+  formatYuan,
+  remainingLabel,
+  type OrderBrief,
+  type OrderDetail,
+  type RoutePlan,
+  type StationView
+} from '@/api/types'
 import EmptyState from '@/components/EmptyState.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 
+const route = useRoute()
 const orders = ref<OrderBrief[]>([])
 const stations = ref<StationView[]>([])
 const loading = ref(false)
 const selected = ref<OrderBrief | null>(null)
+const detail = ref<OrderDetail | null>(null)
 const plan = ref<RoutePlan | null>(null)
 const editableIds = ref<number[]>([])
 const planLoading = ref(false)
+const planChecking = ref(false)
+const planError = ref('')
 const now = ref(Date.now())
 let clock: number | undefined
 const rejecting = ref(false)
@@ -19,6 +32,9 @@ const reason = ref('')
 const busy = ref(false)
 const toast = ref('')
 let toastTimer: number | undefined
+let planTimer: number | undefined
+let planSeq = 0
+let appliedKey = ''
 
 function say(text: string) {
   toast.value = text
@@ -26,10 +42,31 @@ function say(text: string) {
   toastTimer = window.setTimeout(() => (toast.value = ''), 2800)
 }
 
+function idsKey(ids: number[]) {
+  return ids.join(',')
+}
+
+function invalidatePlanPreview() {
+  window.clearTimeout(planTimer)
+  planSeq += 1
+  planChecking.value = false
+}
+
 async function load() {
   loading.value = true
   try {
     orders.value = await http.get<OrderBrief[]>('/admin/orders/pending')
+    const requested = typeof route.query.order === 'string' ? route.query.order : ''
+    if (requested) {
+      const target = orders.value.find((order) => order.orderNo === requested)
+      if (target) {
+        await open(target)
+        await nextTick()
+        document.querySelector('.pending-row.is-selected')?.scrollIntoView({ block: 'nearest' })
+        return
+      }
+      say('该订单不在待审批列表中')
+    }
     if (selected.value) {
       const current = orders.value.find((order) => order.orderNo === selected.value?.orderNo)
       if (current) selected.value = current
@@ -52,30 +89,95 @@ async function loadStations() {
 }
 
 async function open(order: OrderBrief) {
+  invalidatePlanPreview()
+  appliedKey = ''
   selected.value = order
+  detail.value = null
   plan.value = null
   editableIds.value = []
+  planError.value = ''
   rejecting.value = false
   reason.value = ''
   planLoading.value = true
+  const orderNo = order.orderNo
   try {
-    plan.value = await http.get<RoutePlan>(`/admin/orders/${order.orderNo}/plan`)
-    editableIds.value = plan.value.stations.map((station) => station.id)
-  } catch (e) {
-    say(e instanceof Error ? e.message : '路线加载失败')
+    const [routeResult, detailResult] = await Promise.allSettled([
+      http.get<RoutePlan>(`/admin/orders/${orderNo}/plan`),
+      http.get<OrderDetail>(`/admin/orders/${orderNo}`)
+    ])
+    if (selected.value?.orderNo !== orderNo) return
+    if (detailResult.status === 'fulfilled') detail.value = detailResult.value
+    if (routeResult.status === 'fulfilled') {
+      plan.value = routeResult.value
+      const ids = routeResult.value.stations.map((station) => station.id)
+      appliedKey = idsKey(ids)
+      editableIds.value = ids
+    }
+    if (routeResult.status === 'rejected') {
+      const reasonText = routeResult.reason
+      say(reasonText instanceof Error ? reasonText.message : '路线加载失败')
+    } else if (detailResult.status === 'rejected') {
+      const reasonText = detailResult.reason
+      say(reasonText instanceof Error ? reasonText.message : '订单详情加载失败')
+    }
   } finally {
-    planLoading.value = false
+    if (selected.value?.orderNo === orderNo) planLoading.value = false
   }
 }
 
 function close() {
+  invalidatePlanPreview()
+  appliedKey = ''
   selected.value = null
+  detail.value = null
   plan.value = null
+  editableIds.value = []
+  planError.value = ''
   rejecting.value = false
 }
 
+async function previewPlan(orderNo: string, ids: number[], seq: number) {
+  try {
+    const next = await http.post<RoutePlan>(`/admin/orders/${orderNo}/plan`, { stationIds: ids })
+    if (seq !== planSeq || selected.value?.orderNo !== orderNo) return
+    plan.value = next
+    appliedKey = idsKey(ids)
+    planError.value = ''
+  } catch (e) {
+    if (seq !== planSeq || selected.value?.orderNo !== orderNo) return
+    const message = e instanceof Error ? e.message : '路线不可用'
+    planError.value = message
+    if (!(e instanceof ApiError) || e.status !== 400) say(message)
+  } finally {
+    if (seq === planSeq) planChecking.value = false
+  }
+}
+
+watch(editableIds, (ids) => {
+  window.clearTimeout(planTimer)
+  planSeq += 1
+  const orderNo = selected.value?.orderNo
+  const snapshot = ids.slice()
+  if (!orderNo || snapshot.length < 2) {
+    planChecking.value = false
+    return
+  }
+  if (idsKey(snapshot) === appliedKey) {
+    planChecking.value = false
+    planError.value = ''
+    return
+  }
+  planChecking.value = true
+  planError.value = ''
+  const seq = planSeq
+  planTimer = window.setTimeout(() => {
+    void previewPlan(orderNo, snapshot, seq)
+  }, 250)
+})
+
 async function approve() {
-  if (!selected.value || busy.value) return
+  if (!selected.value || busy.value || planLoading.value || planChecking.value || planError.value) return
+  if (!window.confirm('批准后路线将固化，是否继续？')) return
   busy.value = true
   try {
     await http.post(`/admin/orders/${selected.value.orderNo}/approve`, {
@@ -93,6 +195,7 @@ async function approve() {
 
 async function reject() {
   if (!selected.value || busy.value) return
+  if (!window.confirm('确认拒绝该订单？')) return
   busy.value = true
   try {
     await http.post(`/admin/orders/${selected.value.orderNo}/reject`, {
@@ -117,6 +220,12 @@ function stationName(id: number): string {
   return stations.value.find((station) => station.id === id)?.name
     ?? plan.value?.stations.find((station) => station.id === id)?.name
     ?? String(id)
+}
+
+function stationById(id: number): StationView {
+  const known = stations.value.find((station) => station.id === id)
+    ?? plan.value?.stations.find((station) => station.id === id)
+  return known ?? { id, code: '', name: String(id) }
 }
 
 function setStop(index: number, event: Event) {
@@ -150,9 +259,16 @@ function addStop() {
   editableIds.value = next
 }
 
-const totalKm = computed(() => (plan.value ? plan.value.totalKm.toFixed(1) : '—'))
-const stopCount = computed(() => (plan.value ? Math.max(1, plan.value.stations.length - 1) : 0))
+const railStops = computed(() => editableIds.value.map((id) => stationById(id)))
+const totalKm = computed(() => {
+  if (planError.value || planChecking.value || !plan.value) return '—'
+  return plan.value.totalKm.toFixed(1)
+})
+const stopCount = computed(() => (editableIds.value.length < 2 ? 0 : editableIds.value.length - 1))
 const planDays = computed(() => Math.max(1, editableIds.value.length - 1))
+const approveDisabled = computed(
+  () => busy.value || planLoading.value || planChecking.value || Boolean(planError.value) || editableIds.value.length < 2
+)
 const soonest = computed(() => {
   const deadlines = orders.value
     .map((order) => order.approveDeadline)
@@ -172,7 +288,11 @@ onMounted(() => {
   }, 1000)
 })
 
-onUnmounted(() => window.clearInterval(clock))
+onUnmounted(() => {
+  window.clearInterval(clock)
+  window.clearTimeout(planTimer)
+  window.clearTimeout(toastTimer)
+})
 </script>
 
 <template>
@@ -192,7 +312,7 @@ onUnmounted(() => window.clearInterval(clock))
     </header>
 
     <div class="workspace">
-      <div class="pane-list">
+      <div class="pane-list pending-pane">
         <div v-if="loading && orders.length === 0" class="pane-empty">
           <p class="hint" style="margin: 0">正在读取待审批列表…</p>
         </div>
@@ -201,11 +321,11 @@ onUnmounted(() => window.clearInterval(clock))
           <EmptyState title="没有待审批的请求" hint="新订单提交后会出现在这里，审批超时的订单会被系统自动拒绝。" />
         </div>
 
-        <div v-else class="list">
+        <div v-else class="list pending-list">
           <article
             v-for="order in orders"
             :key="order.orderNo"
-            class="card clickable order-row"
+            class="card clickable order-row pending-row"
             :class="{ 'is-selected': selected?.orderNo === order.orderNo }"
             role="button"
             tabindex="0"
@@ -213,18 +333,10 @@ onUnmounted(() => window.clearInterval(clock))
             @keydown.enter.prevent="open(order)"
             @keydown.space.prevent="open(order)"
           >
-            <div style="min-width: 0">
-              <div class="route-line">
-                <span>{{ order.fromStation ?? '—' }}</span>
-                <span class="arrow">→</span>
-                <span>{{ order.toStation ?? '—' }}</span>
-              </div>
-              <div class="meta">
-                <b>{{ order.orderNo }}</b>
-                <span>{{ waited(order.createTime) }}</span>
-                <span>剩余 {{ remainingLabel(order.approveDeadline, now) }}</span>
-              </div>
-            </div>
+            <span class="pending-row__route">{{ order.fromStation ?? '—' }} → {{ order.toStation ?? '—' }}</span>
+            <span class="pending-row__meta">
+              {{ order.orderNo }} · {{ formatYuan(order.quotedPrice) }} · {{ waited(order.createTime) }} · 剩余 {{ remainingLabel(order.approveDeadline, now) }}
+            </span>
             <StatusBadge :state="order.state" />
           </article>
         </div>
@@ -248,7 +360,7 @@ onUnmounted(() => window.clearInterval(clock))
                 </template>
                 <template v-else>
                   <button class="ghost small" type="button" :disabled="busy" @click="rejecting = true">拒绝</button>
-                  <button class="small" type="button" :disabled="busy || planLoading" @click="approve">
+                  <button class="small" type="button" :disabled="approveDisabled" @click="approve">
                     {{ busy ? '正在批准…' : '批准并固化路线' }}
                   </button>
                 </template>
@@ -270,6 +382,34 @@ onUnmounted(() => window.clearInterval(clock))
                 <b>{{ selected.toStation ?? '—' }}</b>
               </div>
               <div>
+                <span>寄件人</span>
+                <b>{{ detail?.senderName || '—' }}</b>
+              </div>
+              <div>
+                <span>寄件电话</span>
+                <b>{{ detail?.senderPhone || '—' }}</b>
+              </div>
+              <div>
+                <span>收件人</span>
+                <b>{{ detail?.receiverName || '—' }}</b>
+              </div>
+              <div>
+                <span>收件电话</span>
+                <b>{{ detail?.receiverPhone || '—' }}</b>
+              </div>
+              <div>
+                <span>货物</span>
+                <b>{{ detail?.goodsDesc || '—' }}</b>
+              </div>
+              <div>
+                <span>重量 / 体积</span>
+                <b>{{ detail?.weight ?? '—' }} kg · {{ detail?.volumeCm3 ?? '—' }} cm³</b>
+              </div>
+              <div>
+                <span>报价</span>
+                <b>{{ formatYuan(detail?.quotedPrice ?? selected.quotedPrice) }}</b>
+              </div>
+              <div>
                 <span>提交时间</span>
                 <b>{{ formatTime(selected.createTime) }}</b>
               </div>
@@ -288,21 +428,23 @@ onUnmounted(() => window.clearInterval(clock))
 
             <p v-if="planLoading" class="hint">正在计算最短路径…</p>
 
-            <div v-else-if="plan" class="rail">
+            <div v-else-if="railStops.length" class="rail">
               <div
-                v-for="(station, i) in plan.stations"
-                :key="station.id"
+                v-for="(station, i) in railStops"
+                :key="`${i}-${station.id}`"
                 class="stop"
-                :class="{ 'is-last': i === plan.stations.length - 1 }"
+                :class="{ 'is-last': i === railStops.length - 1 }"
               >
                 <span>{{ station.name }}</span>
                 <small>{{ station.code }}</small>
               </div>
             </div>
 
-            <p v-if="plan" class="hint" style="margin-top: 8px">
+            <p v-if="editableIds.length" class="hint" style="margin-top: 8px">
               可增删中间站，批准时按下面顺序固化；相邻站之间须有线路。
             </p>
+
+            <p v-if="planError" class="error" role="alert">{{ planError }}</p>
 
             <div v-if="editableIds.length" class="list" style="gap: 8px; margin-top: 12px">
               <div

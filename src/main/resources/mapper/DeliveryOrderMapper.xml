@@ -189,14 +189,15 @@
         ORDER BY o.create_time
     </select>
 
-    <!-- 待发运：货在本站，下一段还没到，本站尚未发车 -->
+    <!-- 待发运：货在本站，下一段还没到，本站尚未发车。
+         fromStation 是本站（当前路段起点），不是订单始发站。 -->
     <select id="findPendingDepart" resultType="norym.logisticsdeliverysystem.dto.StationInboxItem">
         SELECT 'DEPART' AS bucket,
                <include refid="inboxColumns"/>
         FROM delivery_order o
                  JOIN order_route cr ON cr.order_id = o.id AND cr.seq = o.current_seq
                  JOIN order_route nr ON nr.order_id = o.id AND nr.seq = o.current_seq + 1
-                 JOIN station fs ON fs.id = o.from_station_id
+                 JOIN station fs ON fs.id = cr.station_id
                  JOIN station ts ON ts.id = o.to_station_id
                  JOIN station ns ON ns.id = nr.station_id
         WHERE o.current_station_id = #{stationId}
@@ -206,14 +207,15 @@
         ORDER BY o.create_time
     </select>
 
-    <!-- 待到货：下一段落到本站，且上一站已经发运 -->
+    <!-- 待到货：下一段落到本站，且上一站已经发运。
+         fromStation 是上一站，nextStation 是本站。 -->
     <select id="findPendingArrive" resultType="norym.logisticsdeliverysystem.dto.StationInboxItem">
         SELECT 'ARRIVE' AS bucket,
                <include refid="inboxColumns"/>
         FROM delivery_order o
                  JOIN order_route nr ON nr.order_id = o.id AND nr.station_id = #{stationId} AND nr.status = 'PENDING'
                  JOIN order_route cr ON cr.order_id = o.id AND cr.seq = nr.seq - 1
-                 JOIN station fs ON fs.id = o.from_station_id
+                 JOIN station fs ON fs.id = cr.station_id
                  JOIN station ts ON ts.id = o.to_station_id
                  JOIN station ns ON ns.id = nr.station_id
         WHERE o.state = 'SENDING'
@@ -259,6 +261,27 @@
         FROM delivery_order
         WHERE state = #{state}
         ORDER BY create_time DESC
+    </select>
+
+    <select id="searchForAdmin" resultType="DeliveryOrder">
+        SELECT *
+        FROM delivery_order
+        <where>
+            <if test="state != null">
+                AND state = #{state}
+            </if>
+            <if test="q != null and q != ''">
+                AND (
+                    order_no LIKE CONCAT('%', #{q}, '%')
+                    OR sender_phone LIKE CONCAT('%', #{q}, '%')
+                    OR receiver_phone LIKE CONCAT('%', #{q}, '%')
+                    OR sender_name LIKE CONCAT('%', #{q}, '%')
+                    OR receiver_name LIKE CONCAT('%', #{q}, '%')
+                )
+            </if>
+        </where>
+        ORDER BY create_time DESC
+        LIMIT 200
     </select>
 
     <!-- 批准：state='WAITING' 是并发闸门，与超时任务抢同一单时只有一方生效。

@@ -70,7 +70,7 @@ const router = createRouter({
       component: () => import('@/views/CourierTasksView.vue'),
       meta: { shell: 'courier', role: 'POSTMAN' }
     },
-    { path: '/:pathMatch(.*)*', redirect: '/' }
+    { path: '/:pathMatch(.*)*', redirect: '/user' }
   ]
 })
 
@@ -88,6 +88,9 @@ const loginOf = {
 
 router.beforeEach(async (to) => {
   await loadSession()
+  if (to.name === 'pending' && !session.user) {
+    return { name: 'user-home' }
+  }
   const portal = to.meta.portal
   if (to.meta.public) {
     if (portal && session.user) {

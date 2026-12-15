@@ -70,6 +70,20 @@ const message = ref('')
 const error = ref('')
 const busy = ref(false)
 
+function stationIdFromQuery(value: unknown): number | null {
+  const raw = Array.isArray(value) ? value[0] : value
+  if (typeof raw !== 'string' || !/^\d+$/.test(raw)) return null
+  const id = Number(raw)
+  return stations.value.some((station) => station.id === id) ? id : null
+}
+
+function applyStationQuery() {
+  const fromId = stationIdFromQuery(route.query.fromStation)
+  const toId = stationIdFromQuery(route.query.toStation)
+  if (fromId != null) fromStationId.value = fromId
+  if (toId != null) toStationId.value = toId
+}
+
 async function ensureStations() {
   if (stationsReady.value) return
   stations.value = await http.get<StationView[]>('/station/list')
@@ -78,7 +92,16 @@ async function ensureStations() {
     fromStationId.value = stations.value[0].id
     toStationId.value = stations.value[stations.value.length - 1].id
   }
+  applyStationQuery()
 }
+
+watch(
+  () => [route.query.fromStation, route.query.toStation],
+  () => {
+    if (!stationsReady.value) return
+    applyStationQuery()
+  }
+)
 
 ensureStations().catch((e) => {
   error.value = e instanceof Error ? e.message : '驿站加载失败'

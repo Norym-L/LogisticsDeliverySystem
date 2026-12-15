@@ -18,11 +18,13 @@ import norym.logisticsdeliverysystem.exception.ApiException;
 import norym.logisticsdeliverysystem.service.AdminOrderService;
 import norym.logisticsdeliverysystem.service.OrderService;
 import norym.logisticsdeliverysystem.service.ReceiptService;
+import norym.logisticsdeliverysystem.entity.OrderState;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.SessionAttribute;
 
@@ -59,6 +61,20 @@ public class AdminOrderController
         return ApiResult.ok(adminOrderService.pending());
     }
 
+    /**
+     * 路径管理员查单列表。state、q 均可省略。
+     * q 匹配单号、寄收件人姓名或手机号，最多 200 条。
+     */
+    @GetMapping
+    public ApiResult<List<OrderBriefView>> search(
+            @RequestParam(value = "state", required = false) String state,
+            @RequestParam(value = "q", required = false) String q,
+            @SessionAttribute(name = AuthService.SESSION_KEY, required = false) SessionUser user)
+    {
+        requireRole(user, Role.PATH_ADMIN);
+        return ApiResult.ok(adminOrderService.search(parseState(state), q));
+    }
+
     /** 节点管理员本站待办 */
     @GetMapping("/inbox")
     public ApiResult<List<StationInboxItem>> inbox(
@@ -84,6 +100,16 @@ public class AdminOrderController
     {
         requireRole(user, Role.PATH_ADMIN);
         return ApiResult.ok(adminOrderService.plan(orderNo));
+    }
+
+    /** 按指定途经站试算里程与站点列表，不写库。相邻站须有线路。 */
+    @PostMapping("/{orderNo}/plan")
+    public ApiResult<RoutePlanView> planPath(@PathVariable("orderNo") String orderNo,
+                                             @RequestBody(required = false) ApproveRequest request,
+                                             @SessionAttribute(name = AuthService.SESSION_KEY, required = false) SessionUser user)
+    {
+        requireRole(user, Role.PATH_ADMIN);
+        return ApiResult.ok(adminOrderService.plan(orderNo, request == null ? null : request.stationIds()));
     }
 
     /** 批准（可指定途经节点，不传则用最短路径） */
@@ -161,6 +187,22 @@ public class AdminOrderController
         requireRole(user, Role.STATION_ADMIN);
         adminOrderService.arrive(orderNo, user.stationId());
         return ApiResult.ok();
+    }
+
+    private OrderState parseState(String state)
+    {
+        if (state == null || state.isBlank())
+        {
+            return null;
+        }
+        try
+        {
+            return OrderState.valueOf(state.trim());
+        }
+        catch (IllegalArgumentException ex)
+        {
+            throw new ApiException(400, "未知订单状态：" + state);
+        }
     }
 
     private void requireStaff(SessionUser user)

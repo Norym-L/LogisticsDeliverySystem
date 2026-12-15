@@ -1,32 +1,85 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { http } from '@/api/client'
-import { formatTime, formatYuan, type OrderDetail } from '@/api/types'
+import { formatTime, formatYuan, stateLabel, type OrderBrief, type OrderDetail } from '@/api/types'
 import EmptyState from '@/components/EmptyState.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 import TrackMap from '@/components/TrackMap.vue'
 import Trajectory from '@/components/Trajectory.vue'
 
-const orderNo = ref('')
-const history = ref<OrderDetail[]>([])
-const detail = ref<OrderDetail | null>(null)
-const loading = ref(false)
-const error = ref('')
+type Tab = 'transit' | 'pending' | 'done' | 'all'
 
-function remember(order: OrderDetail) {
-  const rest = history.value.filter((item) => item.orderNo !== order.orderNo)
-  history.value = [order, ...rest]
+const TAB_STATES: Record<Exclude<Tab, 'all'>, ReadonlySet<string>> = {
+  transit: new Set(['SENDING', 'DELIVERING']),
+  pending: new Set(['WAITING', 'AWAITING_RECEIPT', 'APPROVED', 'REJECTED']),
+  done: new Set(['RECEIVED', 'REFUSED', 'CANCELLED'])
 }
 
-async function search() {
-  const no = orderNo.value.trim()
-  if (!no || loading.value) return
+const q = ref('')
+const tab = ref<Tab>('all')
+const orders = ref<OrderBrief[]>([])
+const detail = ref<OrderDetail | null>(null)
+const loading = ref(false)
+const detailLoading = ref(false)
+const error = ref('')
+const detailCache = new Map<string, OrderDetail>()
+
+const visibleOrders = computed(() => {
+  if (tab.value === 'all') return orders.value
+  const allowed = TAB_STATES[tab.value]
+  return orders.value.filter((order) => allowed.has(order.state))
+})
+
+function isFullOrderNo(value: string): boolean {
+  return /^LD\d{8}[0-9a-fA-F]{12}$/.test(value)
+}
+
+function remember(order: OrderDetail) {
+  detailCache.set(order.orderNo, order)
+}
+
+function toBrief(order: OrderDetail): OrderBrief {
+  return {
+    orderNo: order.orderNo,
+    state: order.state,
+    fromStation: order.fromStation?.name ?? null,
+    toStation: order.toStation?.name ?? null,
+    createTime: order.events?.createdAt ?? '',
+    quotedPrice: order.quotedPrice,
+    price: order.price,
+    priceConfirmed: order.priceConfirmed
+  }
+}
+
+async function loadExact(orderNo: string): Promise<OrderDetail | null> {
+  try {
+    const found = await http.get<OrderDetail>(`/admin/orders/${encodeURIComponent(orderNo)}`)
+    remember(found)
+    return found
+  } catch {
+    return null
+  }
+}
+
+async function loadList(query: string) {
   loading.value = true
   error.value = ''
   try {
-    const found = await http.get<OrderDetail>(`/admin/orders/${encodeURIComponent(no)}`)
-    detail.value = found
-    remember(found)
+    const path = query ? `/admin/orders?q=${encodeURIComponent(query)}` : '/admin/orders'
+    const found = await http.get<OrderBrief[]>(path)
+    if (query && found.length === 0 && isFullOrderNo(query)) {
+      const exact = await loadExact(query)
+      if (exact) {
+        orders.value = [toBrief(exact)]
+        detail.value = exact
+        tab.value = 'all'
+        return
+      }
+    }
+    orders.value = found
+    if (detail.value && !found.some((order) => order.orderNo === detail.value?.orderNo)) {
+      detail.value = null
+    }
   } catch (e) {
     error.value = e instanceof Error ? e.message : '查询失败'
   } finally {
@@ -34,11 +87,34 @@ async function search() {
   }
 }
 
-function open(order: OrderDetail) {
-  detail.value = order
-  orderNo.value = order.orderNo
-  error.value = ''
+function search() {
+  if (loading.value) return
+  void loadList(q.value.trim())
 }
+
+async function open(orderNo: string) {
+  const no = orderNo.trim()
+  if (!no || detailLoading.value) return
+  error.value = ''
+  const cached = detailCache.get(no)
+  if (cached && detail.value?.orderNo !== no) detail.value = cached
+  detailLoading.value = true
+  try {
+    const found = await http.get<OrderDetail>(`/admin/orders/${encodeURIComponent(no)}`)
+    remember(found)
+    detail.value = found
+  } catch (e) {
+    if (detail.value?.orderNo !== no) {
+      error.value = e instanceof Error ? e.message : '查询失败'
+    }
+  } finally {
+    detailLoading.value = false
+  }
+}
+
+onMounted(() => {
+  void loadList('')
+})
 </script>
 
 <template>
@@ -47,56 +123,66 @@ function open(order: OrderDetail) {
       <div>
         <p class="page-index">02 / 03 · 查单</p>
         <h1>查单</h1>
-        <p>按单号回看已审批订单的路线、预估价和最终运费。</p>
+        <p>查看订单列表，按在途、待处理或已完成筛选，也可按运单号、手机号或姓名查询。</p>
       </div>
     </header>
 
     <div class="workspace">
-      <div class="pane-list">
+      <div class="pane-list lookup-pane">
         <form class="filters" @submit.prevent="search">
-          <label class="hint" for="order-no">订单号</label>
-          <input id="order-no" v-model="orderNo" placeholder="例如 LD20261116…" />
+          <label class="hint" for="order-q">查询</label>
+          <input id="order-q" v-model="q" placeholder="运单号 / 手机号 / 姓名" />
           <button class="small" type="submit" :disabled="loading">{{ loading ? '查询中…' : '查询' }}</button>
         </form>
 
-        <p v-if="error" class="error" role="alert">{{ error }}</p>
-
-        <div v-if="history.length === 0" class="pane-empty">
-          <EmptyState title="输入单号查看" hint="可以是待审批、运送中或已经签收的订单。查过的单会留在这份列表里。" />
+        <div class="tabs" role="tablist">
+          <button type="button" :class="{ 'is-on': tab === 'transit' }" @click="tab = 'transit'">在途</button>
+          <button type="button" :class="{ 'is-on': tab === 'pending' }" @click="tab = 'pending'">待处理</button>
+          <button type="button" :class="{ 'is-on': tab === 'done' }" @click="tab = 'done'">已完成</button>
+          <button type="button" :class="{ 'is-on': tab === 'all' }" @click="tab = 'all'">全部</button>
         </div>
 
-        <div v-else class="list">
+        <p v-if="error" class="error" role="alert">{{ error }}</p>
+        <p v-if="loading && orders.length === 0" class="hint" style="margin-top: 20px">正在读取订单…</p>
+
+        <div v-else-if="visibleOrders.length === 0" class="pane-empty">
+          <EmptyState
+            :title="orders.length === 0 ? '没有符合条件的订单' : '这个分类下没有订单'"
+            :hint="orders.length === 0 ? '可以按运单号、寄收件人手机号或姓名再查一次。' : '切换上方分类，或查看「全部」。'"
+          />
+        </div>
+
+        <div v-else class="list lookup-list">
           <article
-            v-for="order in history"
+            v-for="order in visibleOrders"
             :key="order.orderNo"
-            class="card clickable order-row"
+            class="card clickable order-row lookup-row"
             :class="{ 'is-selected': detail?.orderNo === order.orderNo }"
             role="button"
             tabindex="0"
-            @click="open(order)"
-            @keydown.enter.prevent="open(order)"
-            @keydown.space.prevent="open(order)"
+            :aria-label="`${order.orderNo}，${stateLabel(order.state)}`"
+            @click="open(order.orderNo)"
+            @keydown.enter.prevent="open(order.orderNo)"
+            @keydown.space.prevent="open(order.orderNo)"
           >
-            <div style="min-width: 0">
-              <div class="route-line">
-                <span>{{ order.fromStation?.name ?? '—' }}</span>
-                <span class="arrow">→</span>
-                <span>{{ order.toStation?.name ?? '—' }}</span>
-              </div>
-              <div class="meta">
-                <b>{{ order.orderNo }}</b>
-                <span v-if="order.priceConfirmed">运费 {{ formatYuan(order.price) }}</span>
-                <span v-else-if="order.quotedPrice != null">预估 {{ formatYuan(order.quotedPrice) }}</span>
-              </div>
-            </div>
+            <span class="lookup-row__route">{{ order.fromStation ?? '—' }} → {{ order.toStation ?? '—' }}</span>
+            <span class="lookup-row__meta">
+              {{ order.orderNo }} · {{ formatTime(order.createTime) }}
+              <template v-if="order.priceConfirmed"> · 运费 {{ formatYuan(order.price) }}</template>
+              <template v-else-if="order.quotedPrice != null"> · 预估 {{ formatYuan(order.quotedPrice) }}</template>
+            </span>
             <StatusBadge :state="order.state" />
           </article>
         </div>
       </div>
 
       <aside class="pane-detail">
-        <div v-if="!detail" class="pane-empty">
-          <EmptyState title="从左侧查询一单" hint="详情里可以看到固化路线、预估价和最终运费。" />
+        <div v-if="detailLoading && !detail" class="pane-empty">
+          <EmptyState title="正在读取订单" hint="稍等片刻，详情、地图和路线会显示在这里。" />
+        </div>
+
+        <div v-else-if="!detail" class="pane-empty">
+          <EmptyState title="从左侧选择一单" hint="详情里可以看到固化路线、预估价和最终运费。" />
         </div>
 
         <template v-else>
@@ -147,9 +233,20 @@ function open(order: OrderDetail) {
             </div>
           </div>
 
+          <div v-if="detail.state === 'WAITING'" class="compose-actions">
+            <RouterLink class="approve-jump" :to="{ name: 'pending', query: { order: detail.orderNo } }">去审批</RouterLink>
+          </div>
+
           <p v-if="detail.rejectReason" class="hint">拒绝原因：{{ detail.rejectReason }}</p>
-          <p v-if="detail.returnOrderNo" class="hint">退回单号：{{ detail.returnOrderNo }}</p>
-          <p v-if="detail.originalOrderNo" class="hint">这是退回单，原单号 {{ detail.originalOrderNo }}</p>
+          <p v-if="detail.returnOrderNo" class="hint">
+            退回单号：
+            <button type="button" class="ghost tiny" @click="open(detail.returnOrderNo)">{{ detail.returnOrderNo }}</button>
+          </p>
+          <p v-if="detail.originalOrderNo" class="hint">
+            这是退回单，原单号
+            <button type="button" class="ghost tiny" @click="open(detail.originalOrderNo)">{{ detail.originalOrderNo }}</button>
+          </p>
+          <p v-if="detailLoading" class="hint">正在切换订单…</p>
 
           <div class="detail-block">
             <h2>轨迹地图</h2>

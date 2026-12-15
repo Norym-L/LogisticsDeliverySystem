@@ -107,11 +107,22 @@ public class RoutePlanner
             BigDecimal km = graph.getOrDefault(path.get(i), Map.of()).get(path.get(i + 1));
             if (km == null)
             {
-                throw new ApiException(400, "路线不连通：缺少 " + path.get(i) + " 到 " + path.get(i + 1) + " 的线路");
+                throw new ApiException(400, "路线不连通：缺少 "
+                        + stationName(path.get(i)) + " 到 " + stationName(path.get(i + 1)) + " 的线路");
             }
             total = total.add(km);
         }
         return total;
+    }
+
+    private String stationName(Long id)
+    {
+        Station station = id == null ? null : stationMapper.findById(id);
+        if (station == null || station.getName() == null || station.getName().isBlank())
+        {
+            return String.valueOf(id);
+        }
+        return station.getName();
     }
 
     /**

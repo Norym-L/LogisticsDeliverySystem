@@ -62,6 +62,12 @@ public interface DeliveryOrderMapper
     /** 按状态查列表，管理端"待审批请求"用 */
     List<DeliveryOrder> findByState(@Param("state") OrderState state);
 
+    /**
+     * 路径管理员查单。state / q 均可空；q 匹配单号、姓名或手机号。
+     * 条数上限由 SQL LIMIT 卡住，避免一次拉全表。
+     */
+    List<DeliveryOrder> searchForAdmin(@Param("state") OrderState state, @Param("q") String q);
+
     /** 本站待发运：当前站是本站，下一段尚未到达，本站还没写出发车时间 */
     List<norym.logisticsdeliverysystem.dto.StationInboxItem> findPendingDepart(@Param("stationId") Long stationId);
 
