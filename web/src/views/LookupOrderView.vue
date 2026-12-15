@@ -42,7 +42,7 @@ function open(order: OrderDetail) {
 </script>
 
 <template>
-  <section>
+  <section class="sf-page">
     <header class="page-head">
       <div>
         <p class="page-index">02 / 03 · 查单</p>

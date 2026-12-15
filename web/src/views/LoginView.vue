@@ -75,10 +75,13 @@ async function submit() {
         </div>
       </div>
 
-      <h1>
-        <span>{{ text.kicker }}</span>
-        <span>{{ text.title }}</span>
-      </h1>
+      <p class="login-kicker">管理员入口</p>
+      <nav class="login-roles" aria-label="选择管理入口">
+        <RouterLink to="/login" :class="{ 'is-on': portal === 'path' }">路径管理员</RouterLink>
+        <RouterLink to="/station/login" :class="{ 'is-on': portal === 'station' }">节点管理员</RouterLink>
+        <RouterLink to="/courier/login" :class="{ 'is-on': portal === 'courier' }">快递员</RouterLink>
+      </nav>
+      <h1>{{ text.sub }}</h1>
       <p>{{ text.lead }}</p>
 
       <form class="login-form" @submit.prevent="submit">
@@ -104,14 +107,8 @@ async function submit() {
       </form>
 
       <p class="hint" style="margin-top: 18px">{{ text.hint }}</p>
-      <p class="hint">
-        <RouterLink to="/user">我要寄件</RouterLink>
-        ·
-        <RouterLink to="/login">路径管理</RouterLink>
-        ·
-        <RouterLink to="/station/login">驿站工作台</RouterLink>
-        ·
-        <RouterLink to="/courier/login">快递员</RouterLink>
+      <p class="login-user-door">
+        <RouterLink to="/user">我是用户，去寄件</RouterLink>
       </p>
     </section>
   </div>

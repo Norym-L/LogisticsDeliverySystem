@@ -83,7 +83,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <section>
+  <section class="sf-page">
     <header class="page-head">
       <div>
         <p class="page-index">03 / 03 · 快递员</p>

@@ -154,7 +154,7 @@ onMounted(load)
 </script>
 
 <template>
-  <section>
+  <section class="sf-page">
     <header class="page-head">
       <div>
         <h1>我的任务</h1>

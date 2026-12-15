@@ -15,7 +15,7 @@ export function resolvePortal(shell: unknown, portal: unknown): PortalId {
 }
 
 /**
- * Every portal uses the ink / bone / brass skin.
+ * Every portal uses the constructivist paper / red / ink skin.
  * Call this on every route change so titles never leak across portals.
  */
 export function syncPortalChrome(shell: unknown, portal: unknown): void {
@@ -29,5 +29,5 @@ export function syncPortalChrome(shell: unknown, portal: unknown): void {
   root.dataset.portal = id
   root.dataset.theme = 'sf'
   root.style.colorScheme = 'light'
-  themeMeta?.setAttribute('content', '#FFFFFF')
+  themeMeta?.setAttribute('content', '#f2e8d5')
 }

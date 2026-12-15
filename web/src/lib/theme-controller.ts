@@ -3,7 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 export type ThemeMode = 'light' | 'dark' | 'milk'
 export const THEME_STORAGE_KEY = 'milk-design-theme'
 export const THEME_EVENT = 'milk-theme-change'
-const INK = '#FFFFFF'
+const INK = '#f2e8d5'
 let current: ThemeMode = 'light'
 
 function storedTheme(value: string | null | undefined): ThemeMode {

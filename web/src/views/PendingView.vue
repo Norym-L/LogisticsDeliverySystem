@@ -176,7 +176,7 @@ onUnmounted(() => window.clearInterval(clock))
 </script>
 
 <template>
-  <section>
+  <section class="sf-page">
     <header class="page-head">
       <div>
         <p class="page-index">01 / 03 · 待审批</p>

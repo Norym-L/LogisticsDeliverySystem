@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>通驿 · 小清新样张</title>
+  <style>
+    :root {
+      --bg: #f3faf7;
+      --ink: #24343a;
+      --muted: #7d9399;
+      --line: #dceee8;
+      --card: #ffffff;
+      --mint: #3cbfad;
+      --mint-deep: #1f9a88;
+      --mint-soft: #e7f8f4;
+      --sky-soft: #e7f5fb;
+      --sky: #3d8eae;
+      --peach-soft: #fff3ea;
+      --peach: #c47d4a;
+      --coral: #e08b8b;
+      --shadow: 0 10px 28px rgba(47, 120, 108, 0.06);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      color: var(--ink);
+      background:
+        radial-gradient(900px 420px at 0% 0%, #e7f8f3 0%, transparent 60%),
+        radial-gradient(700px 380px at 100% 0%, #e8f6fb 0%, transparent 55%),
+        var(--bg);
+      font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+    .wrap { max-width: 1180px; margin: 0 auto; padding: 28px 20px 48px; }
+    header h1 { margin: 0 0 8px; font-size: 22px; font-weight: 650; }
+    header p { margin: 0; max-width: 70ch; color: #5d757b; }
+    .screens { display: flex; gap: 8px; margin: 18px 0 14px; }
+    .screens button {
+      border: 1px solid transparent;
+      background: rgba(255, 255, 255, 0.8);
+      color: var(--ink);
+      border-radius: 999px;
+      padding: 8px 16px;
+      font: inherit;
+      cursor: pointer;
+    }
+    .screens button[aria-pressed="true"] {
+      background: var(--mint);
+      color: white;
+    }
+    .stage { width: 100%; overflow: hidden; }
+    .scaler { width: 1120px; height: 680px; transform-origin: top left; }
+    .frame {
+      width: 1120px;
+      height: 680px;
+      overflow: hidden;
+      border-radius: 22px;
+      border: 1px solid rgba(255, 255, 255, 0.9);
+      box-shadow: var(--shadow);
+      background: var(--bg);
+    }
+    .panel { display: none; height: 100%; }
+    .panel.is-on { display: flex; min-width: 0; }
+    #note { margin: 14px 0 0; max-width: 78ch; color: #4e676d; }
+
+    .shell { width: 100%; height: 100%; background: #f6fcfa; color: var(--ink); }
+    .side {
+      width: 196px;
+      flex: none;
+      background: rgba(255, 255, 255, 0.92);
+      border-right: 1px solid var(--line);
+      padding: 18px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 16px; }
+    .mark {
+      width: 34px; height: 34px; border-radius: 12px;
+      background: linear-gradient(160deg, #7ad8cb, #3cbfad);
+      color: white; display: grid; place-items: center; font-weight: 700;
+    }
+    .brand b { display: block; font-size: 16px; }
+    .brand small, .muted { color: var(--muted); font-size: 12px; }
+    .side button {
+      text-align: left; border: 0; background: transparent; color: #5e757c;
+      border-radius: 12px; padding: 10px 12px; font: inherit;
+    }
+    .side button.on { background: var(--mint-soft); color: var(--mint-deep); font-weight: 650; }
+    .side .foot { margin-top: auto; padding: 10px 8px; color: var(--muted); font-size: 12px; }
+    .work { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+    .bar {
+      height: 58px; flex: none; display: flex; align-items: center; gap: 12px;
+      padding: 0 22px;
+    }
+    .bar h2 { margin: 0; font-size: 18px; font-weight: 650; }
+    .grow { margin-left: auto; }
+    .body { flex: 1; min-height: 0; display: flex; gap: 14px; padding: 0 18px 18px; }
+    .card {
+      background: var(--card);
+      border-radius: 18px;
+      box-shadow: var(--shadow);
+      padding: 16px;
+    }
+    label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+    input, select {
+      width: 100%; height: 40px; border: 1px solid #e3f1ec; border-radius: 12px;
+      background: #fbfffe; padding: 0 12px; font: inherit; color: inherit;
+    }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .stack { display: grid; gap: 12px; }
+    .btn {
+      height: 40px; padding: 0 18px; border-radius: 999px; border: 1px solid transparent;
+      font: inherit; cursor: default;
+    }
+    .btn.mint { background: var(--mint); color: white; }
+    .btn.ghost { background: white; border-color: #d7eee8; color: var(--mint-deep); }
+    .btn.soft { background: #fff; border-color: #f3d4d4; color: var(--coral); }
+    .tag {
+      display: inline-flex; align-items: center; height: 24px; padding: 0 10px;
+      border-radius: 999px; font-size: 12px; background: var(--peach-soft); color: var(--peach);
+    }
+    .tag.go { background: var(--mint-soft); color: var(--mint-deep); }
+    .tag.sky { background: var(--sky-soft); color: var(--sky); }
+    .kv { display: grid; gap: 10px; font-size: 13px; }
+    .kv div { display: flex; justify-content: space-between; gap: 16px; }
+    .kv span { color: var(--muted); }
+    .price { margin: 10px 0 4px; font-size: 32px; font-weight: 700; color: var(--mint-deep); letter-spacing: -0.03em; }
+
+    .pub { flex-direction: column; width: 100%; }
+    .pub-top {
+      height: 64px; flex: none; display: flex; align-items: center; gap: 22px;
+      padding: 0 22px; background: rgba(255, 255, 255, 0.78);
+    }
+    .pub-top a { color: #5e757c; text-decoration: none; }
+    .pub-top a.on {
+      color: var(--mint-deep); background: var(--mint-soft); border-radius: 999px; padding: 6px 12px; font-weight: 650;
+    }
+    .pub-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 280px; gap: 14px; padding: 18px; }
+    fieldset { border: 0; margin: 0; padding: 0; }
+    legend { font-weight: 650; margin-bottom: 10px; }
+
+    .list { width: 280px; flex: none; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
+    .item { padding: 12px 14px; display: grid; gap: 4px; }
+    .item.on { outline: 2px solid var(--mint); }
+    .detail { flex: 1; min-width: 0; overflow: auto; }
+    .route { display: flex; list-style: none; margin: 22px 0 8px; padding: 0; }
+    .route li { flex: 1; position: relative; padding-top: 22px; min-width: 0; }
+    .route li::before {
+      content: ""; position: absolute; top: 5px; left: 14px; right: 0; height: 2px; background: #c9eee6;
+    }
+    .route li:last-child::before { display: none; }
+    .route li::after {
+      content: ""; position: absolute; top: 0; left: 0; width: 12px; height: 12px; border-radius: 50%;
+      background: white; border: 3px solid var(--mint);
+    }
+    .route small { display: block; color: var(--muted); }
+    .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
+    .chip { background: var(--mint-soft); color: var(--mint-deep); border-radius: 999px; padding: 4px 10px; font-size: 12px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+
+    .lanes { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+    .lane { background: rgba(255, 255, 255, 0.45); border-radius: 16px; padding: 10px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+    .lane h3 { margin: 2px 4px 4px; font-size: 13px; display: flex; align-items: center; gap: 8px; }
+    .lane h3 em {
+      font-style: normal; background: white; color: var(--mint-deep); border-radius: 999px;
+      min-width: 20px; height: 20px; display: inline-grid; place-items: center; font-size: 12px;
+    }
+    .ticket { padding: 12px; display: grid; gap: 4px; }
+    .ticket.on { outline: 2px solid var(--mint); }
+    .ticket b { font-size: 12px; }
+    .ticket p, .ticket small { margin: 0; color: var(--muted); font-size: 12px; }
+    .inspector { width: 280px; flex: none; }
+    .center {
+      flex: 1; display: grid; place-items: center; padding: 18px;
+    }
+    .task { width: 440px; display: grid; gap: 14px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>通驿 · 小清新</h1>
+      <p>白卡片、薄荷绿、大圆角。四个入口同一套颜色。驿站仍是四类待办，审批仍是路线步进。这只是样张，确认前不改现有页面。</p>
+    </header>
+    <div class="screens" role="tablist" aria-label="页面">
+      <button type="button" data-screen="user" aria-pressed="true">寄件</button>
+      <button type="button" data-screen="path" aria-pressed="false">审批</button>
+      <button type="button" data-screen="station" aria-pressed="false">驿站</button>
+      <button type="button" data-screen="courier" aria-pressed="false">派送</button>
+    </div>
+    <div class="stage" id="stage">
+      <div class="scaler" id="scaler">
+        <div class="frame">
+
+          <section class="panel shell pub" data-screen="user">
+            <div class="pub-top">
+              <div class="brand" style="padding:0;"><div class="mark">通</div><b>通驿</b></div>
+              <a class="on" href="#">寄件</a>
+              <a href="#">查件</a>
+              <a href="#">网点</a>
+              <span class="grow muted">工作人员</span>
+            </div>
+            <div class="pub-body">
+              <div class="card">
+                <h2 style="margin:0 0 4px;font-size:20px;">寄一件</h2>
+                <p class="muted" style="margin:0 0 16px;">不用注册。手机号可查单，收件人手机号可签收或拒收。</p>
+                <div class="grid-2">
+                  <fieldset class="stack">
+                    <legend>寄件人</legend>
+                    <div><label>姓名</label><input value="周宁" /></div>
+                    <div><label>手机号</label><input value="13800001002" /></div>
+                    <div><label>始发站</label><select><option>北京转运中心</option></select></div>
+                  </fieldset>
+                  <fieldset class="stack">
+                    <legend>收件人</legend>
+                    <div><label>姓名</label><input value="林夏" /></div>
+                    <div><label>手机号</label><input value="13900001008" /></div>
+                    <div><label>目的站</label><select><option>杭州转运中心</option></select></div>
+                  </fieldset>
+                </div>
+                <div class="grid-2" style="margin-top:12px;">
+                  <div><label>货物</label><input value="教材" /></div>
+                  <div class="grid-2">
+                    <div><label>质量 kg</label><input value="2.40" /></div>
+                    <div><label>体积 cm³</label><input value="12000" /></div>
+                  </div>
+                </div>
+                <div class="actions"><button class="btn mint">提交订单</button></div>
+              </div>
+              <aside class="card" style="align-self:start;">
+                <div class="muted">运费预估</div>
+                <div class="price">128.00</div>
+                <div class="muted" style="margin-bottom:12px;">元 · 样张数字</div>
+                <div class="kv">
+                  <div><span>路线</span><b>京 → 杭</b></div>
+                  <div><span>里程</span><b>1357 km</b></div>
+                  <div><span>预计</span><b>4 天</b></div>
+                </div>
+              </aside>
+            </div>
+          </section>
+
+          <section class="panel shell" data-screen="path">
+            <aside class="side">
+              <div class="brand"><div class="mark">通</div><div><b>通驿</b><small>路径管理台</small></div></div>
+              <button class="on" type="button">待审批</button>
+              <button type="button">查单</button>
+              <button type="button">快递员</button>
+              <div class="foot">管理员 · admin</div>
+            </aside>
+            <div class="work">
+              <div class="bar"><h2>待审批</h2><span class="muted">3 单在等路线</span></div>
+              <div class="body">
+                <div class="list">
+                  <article class="card item on"><b>LD20261213017</b><span>北京 → 杭州</span><small class="muted">剩余 11 小时</small></article>
+                  <article class="card item"><b>LD20261213022</b><span>南京 → 上海</span><small class="muted">剩余 20 小时</small></article>
+                  <article class="card item"><b>LD20261212009</b><span>武汉 → 杭州</span><small class="muted">剩余 6 小时</small></article>
+                </div>
+                <div class="card detail">
+                  <span class="tag">待审批</span>
+                  <h2 style="margin:10px 0 4px;">LD20261213017</h2>
+                  <p class="muted" style="margin:0;">教材 · 2.40 kg · 北京转运中心到杭州转运中心</p>
+                  <ol class="route">
+                    <li><b>北京</b><small>始发</small></li>
+                    <li><b>天津</b><small>137 km</small></li>
+                    <li><b>济南</b><small>320 km</small></li>
+                    <li><b>南京</b><small>620 km</small></li>
+                    <li><b>杭州</b><small>280 km</small></li>
+                  </ol>
+                  <p class="muted">最短路 1357 km，每跨一站 1 日，预计 4 天。途经站可改。</p>
+                  <div class="chips"><span class="chip">天津 ×</span><span class="chip">济南 ×</span><span class="chip">南京 ×</span></div>
+                  <div class="actions"><button class="btn mint">批准这条路线</button><button class="btn soft">拒绝</button></div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="panel shell" data-screen="station">
+            <aside class="side">
+              <div class="brand"><div class="mark">通</div><div><b>通驿</b><small>驿站工作台</small></div></div>
+              <button class="on" type="button">本站待办</button>
+              <div class="foot">周浦江 · 上海转运中心</div>
+            </aside>
+            <div class="work">
+              <div class="bar"><h2>上海转运中心</h2><span class="muted">今天 5 单要处理</span></div>
+              <div class="body">
+                <div class="lanes">
+                  <section class="lane">
+                    <h3>待收件 <em>2</em></h3>
+                    <article class="card ticket on"><b>LD20261210021</b><p>上海 → 杭州</p><small>教材 · 待核价</small></article>
+                    <article class="card ticket"><b>LD20261210044</b><p>上海 → 南京</p><small>试卷</small></article>
+                  </section>
+                  <section class="lane">
+                    <h3>待发运 <em>1</em></h3>
+                    <article class="card ticket"><b>LD20261209018</b><p>下一站 杭州</p><small>车次 T118</small></article>
+                  </section>
+                  <section class="lane">
+                    <h3>待到货 <em>1</em></h3>
+                    <article class="card ticket"><b>LD20261208007</b><p>来自 南京</p><small>车次 T102</small></article>
+                  </section>
+                  <section class="lane">
+                    <h3>待派单 <em>1</em></h3>
+                    <article class="card ticket"><b>LD20261207033</b><p>收件人 林夏</p><small>已到目的站</small></article>
+                  </section>
+                </div>
+                <aside class="card inspector">
+                  <span class="tag sky">待收件</span>
+                  <h2 style="margin:10px 0 4px;font-size:16px;">LD20261210021</h2>
+                  <p class="muted">按实测体积和质量核价，之后不再改价。</p>
+                  <div class="stack">
+                    <div><label>实测体积 cm³</label><input value="12000" /></div>
+                    <div><label>实测质量 kg</label><input value="2.40" /></div>
+                    <button class="btn mint">确认收件并核价</button>
+                  </div>
+                </aside>
+              </div>
+            </div>
+          </section>
+
+          <section class="panel shell" data-screen="courier">
+            <aside class="side">
+              <div class="brand"><div class="mark">通</div><div><b>通驿</b><small>快递员</small></div></div>
+              <button class="on" type="button">我的任务</button>
+              <div class="foot">何京生 · 北京转运中心</div>
+            </aside>
+            <div class="work">
+              <div class="bar"><h2>当前任务</h2><span class="grow muted">还有 2 单</span></div>
+              <div class="center">
+                <article class="card task">
+                  <span class="tag go">派送中</span>
+                  <h2 style="margin:0;">LD20261206012</h2>
+                  <div class="kv">
+                    <div><span>收件人</span><b>林夏 · 13900001008</b></div>
+                    <div><span>货物</span><b>教材</b></div>
+                    <div><span>最终运费</span><b>36.00 元</b></div>
+                  </div>
+                  <div class="actions">
+                    <button class="btn mint">本人签收</button>
+                    <button class="btn ghost">电话确认</button>
+                    <button class="btn soft">派送失败</button>
+                  </div>
+                  <p class="muted" style="margin:0;">其中 1 单是始发收件，需要核价。</p>
+                </article>
+              </div>
+            </div>
+          </section>
+
+        </div>
+      </div>
+    </div>
+    <p id="note">主色是薄荷绿，卡片是白的，圆角偏大。拒绝和派送失败用浅珊瑚，和主操作分开。运费 128 元、36 元是样张；1357 公里来自种子线路：北京、天津、济南、南京、杭州。</p>
+  </div>
+  <script>
+    const state = { screen: 'user' };
+    function readHash() {
+      const matched = location.hash.match(/^#(user|path|station|courier)$/);
+      if (matched) state.screen = matched[1];
+    }
+    function apply() {
+      document.querySelectorAll('.panel').forEach((el) => {
+        el.classList.toggle('is-on', el.dataset.screen === state.screen);
+      });
+      document.querySelectorAll('[data-screen]').forEach((el) => {
+        if (el.tagName !== 'BUTTON') return;
+        el.setAttribute('aria-pressed', String(el.dataset.screen === state.screen));
+      });
+      const next = '#' + state.screen;
+      if (location.hash !== next) history.replaceState(null, '', next);
+    }
+    function fit() {
+      const stage = document.getElementById('stage');
+      const scaler = document.getElementById('scaler');
+      const scale = Math.min(1, stage.clientWidth / 1120);
+      scaler.style.transform = 'scale(' + scale + ')';
+      stage.style.height = Math.ceil(680 * scale) + 'px';
+    }
+    document.querySelectorAll('.screens button').forEach((el) => {
+      el.addEventListener('click', () => { state.screen = el.dataset.screen; apply(); });
+    });
+    readHash();
+    apply();
+    fit();
+    window.addEventListener('resize', fit);
+  </script>
+</body>
+</html>
